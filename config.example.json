@@ -1,0 +1,20 @@
+{
+  "watch_dir": "C:\\Users\\Administrator\\Downloads\\小土豆",
+  "output_dir": null,
+  "ffmpeg": "ffmpeg",
+  "ffprobe": "ffprobe",
+  "frame_count": 16,
+  "pick_frames": 3,
+  "start_ratio": 0.12,
+  "end_ratio": 0.88,
+  "poll_seconds": 3,
+  "stable_seconds": 6,
+  "ark": {
+    "api_key_env": "ARK_API_KEY",
+    "base_url": "https://ark.cn-beijing.volces.com/api/v3/images/generations",
+    "model": "doubao-seedream-4-0-260415",
+    "size": "2048x1152",
+    "watermark": false,
+    "timeout_seconds": 180
+  }
+}

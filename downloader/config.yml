@@ -1,0 +1,18 @@
+link: []
+path: "D:/project/python/character-sheet/downloads"
+video: true
+music: false
+cover: false
+avatar: false
+json: false
+folderstyle: true
+filename_template: "{date}_{title}_{id}"
+folder_template: "{date}_{title}_{id}"
+cookies: auto
+auto_cookie: true
+database: false
+video_quality: highest
+progress:
+  quiet_logs: false
+thread: 3
+retry_times: 3

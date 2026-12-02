@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+config.json
+.state/
+*.egg-info/
+.pytest_cache/
+test-output/
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/out/
+
+downloads/
+downloader/cookies.json
+downloader/dy_downloader.db
+downloader/*.db-wal
+downloader/*.db-shm
+
+# runtime and secrets
+logs/
+**/.cookies.json

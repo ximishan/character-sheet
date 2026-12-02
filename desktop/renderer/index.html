@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>角色设定图</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <header>
+      <h1>角色设定图</h1>
+      <p class="lead">一个窗口完成两步：粘贴抖音链接下载，下完后在右侧已登录的网页版豆包里生成白底正面+侧面设定图。</p>
+      <div class="badges">
+        <div class="login wait" id="douyinBadge">尚未登录抖音</div>
+        <div class="login wait" id="loginBadge">正在检查豆包…</div>
+      </div>
+    </header>
+
+    <section>
+      <div class="label">抖音作品链接</div>
+      <textarea id="urlInput" rows="3" placeholder="粘贴 https://www.douyin.com/ 或 v.douyin.com 分享链接"></textarea>
+      <div class="row">
+        <button type="button" id="downloadBtn" class="primary">下载并出设定图</button>
+        <button type="button" id="loginDouyinBtn">登录抖音</button>
+      </div>
+      <button type="button" id="saveDouyinBtn" class="secondary">保存抖音登录</button>
+      <div class="muted">首次使用或登录失效时，点「登录抖音」，在弹出的官方页面登录即可。登录成功后会自动保存，不必再找「保存抖音登录」。登录态保存在本机，下次不用再登。</div>
+    </section>
+
+    <section class="row">
+      <button type="button" id="chooseBtn">选择已有视频</button>
+      <button type="button" id="reloadBtn">刷新豆包</button>
+    </section>
+    <div class="muted path" id="videoPath">尚未选择或下载视频</div>
+
+    <section>
+      <div class="label">参考帧</div>
+      <div class="frames" id="frames"></div>
+      <label class="toggle compact">
+        <input type="checkbox" id="attachAll" />
+        <span>附带全部入选帧（默认只发最清晰的一张）</span>
+      </label>
+    </section>
+
+    <section>
+      <div class="label">发送给豆包的提示词</div>
+      <textarea id="prompt" rows="4"></textarea>
+      <label class="toggle compact">
+        <input type="checkbox" id="autoSend" checked />
+        <span>自动点击发送（找不到按钮时请自己点一次）</span>
+      </label>
+    </section>
+
+    <section class="row">
+      <button type="button" id="sendBtn" class="primary">发送到豆包</button>
+      <button type="button" id="saveBtn">保存最新生成图</button>
+    </section>
+    <button type="button" id="dedupBtn" class="secondary">生成去重截图</button>
+    <button type="button" id="openFolderBtn" class="secondary">打开生成目录</button>
+
+    <div class="status" id="status"></div>
+    <pre class="log" id="log"></pre>
+  </aside>
+  <script src="renderer.js"></script>
+</body>
+</html>

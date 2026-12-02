@@ -1,0 +1,282 @@
+"use strict";
+
+const { spawn } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const { projectRoot, resolvePython } = require("./python");
+
+const VIDEO_EXTS = new Set([".mp4", ".mov", ".mkv", ".webm"]);
+
+function engineRoot() {
+  return path.join(projectRoot(), "vendor", "douyin-downloader");
+}
+
+function downloadDir() {
+  return path.join(projectRoot(), "downloads");
+}
+
+function cookiesPath() {
+  // CLI "cookies: auto" looks for .cookies.json next to downloader/config.yml
+  return path.join(projectRoot(), "downloader", ".cookies.json");
+}
+
+function legacyCookiesPath() {
+  return path.join(projectRoot(), "downloader", "cookies.json");
+}
+
+function configPath() {
+  return path.join(projectRoot(), "downloader", "config.yml");
+}
+
+function yamlEscape(value) {
+  return `"${String(value).replace(/\\/g, "/").replace(/"/g, '\\"')}"`;
+}
+
+function ensureDownloaderConfig() {
+  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+  fs.mkdirSync(downloadDir(), { recursive: true });
+  const text = [
+    "link: []",
+    `path: ${yamlEscape(downloadDir())}`,
+    "video: true",
+    "music: false",
+    "cover: false",
+    "avatar: false",
+    "json: false",
+    "folderstyle: true",
+    'filename_template: "{date}_{title}_{id}"',
+    'folder_template: "{date}_{title}_{id}"',
+    "cookies: auto",
+    "auto_cookie: true",
+    "database: false",
+    "video_quality: highest",
+    "progress:",
+    "  quiet_logs: false",
+    "thread: 3",
+    "retry_times: 3",
+    "",
+  ].join("\n");
+  fs.writeFileSync(configPath(), text, "utf8");
+  return configPath();
+}
+
+function readCookies() {
+  for (const file of [cookiesPath(), legacyCookiesPath()]) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (raw && typeof raw === "object" && Object.keys(raw).length) return raw;
+    } catch (_) {
+      /* try next */
+    }
+  }
+  return {};
+}
+
+function cookieStatus(cookies) {
+  const map = cookies || readCookies();
+  const hasCore = ["ttwid", "odin_tt", "passport_csrf_token"].every((key) => !!map[key]);
+  const hasSession = !!(
+    map.sessionid ||
+    map.sessionid_ss ||
+    map.sid_guard ||
+    map.sid_tt ||
+    map.sid_tt_ss
+  );
+  return {
+    // Session cookie means the official page is actually logged in.
+    // Core cookies help the downloader, but must not block a completed login.
+    ok: hasSession,
+    hasCore,
+    hasSession,
+    hasCookies: Object.keys(map).length > 0,
+  };
+}
+
+function writeCookies(cookieMap) {
+  fs.mkdirSync(path.dirname(cookiesPath()), { recursive: true });
+  const clean = {};
+  for (const [key, value] of Object.entries(cookieMap || {})) {
+    if (key && value) clean[key] = String(value);
+  }
+  fs.writeFileSync(cookiesPath(), JSON.stringify(clean, null, 2), "utf8");
+  return cookieStatus(clean);
+}
+
+function walkVideos(dir, acc = []) {
+  if (!dir || !fs.existsSync(dir)) return acc;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (_) {
+    return acc;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.name.startsWith(".")) continue;
+    if (entry.isDirectory()) {
+      walkVideos(full, acc);
+      continue;
+    }
+    if (VIDEO_EXTS.has(path.extname(entry.name).toLowerCase())) {
+      try {
+        const stat = fs.statSync(full);
+        acc.push({ path: full, mtimeMs: stat.mtimeMs, size: stat.size });
+      } catch (_) {
+        /* skip */
+      }
+    }
+  }
+  return acc;
+}
+
+function findNewVideo(before, after) {
+  const prev = new Map(before.map((item) => [item.path, item]));
+  const added = after.filter((item) => {
+    const old = prev.get(item.path);
+    return !old || item.size > old.size || item.mtimeMs > old.mtimeMs + 500;
+  });
+  added.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return added[0] || null;
+}
+
+function extractAwemeId(url, logs = []) {
+  const fromUrl = String(url || "").match(/\/(?:video|note)\/(\d{15,})/);
+  if (fromUrl) return fromUrl[1];
+  const blob = [url, ...(logs || [])].join("\n");
+  const fromText = blob.match(/aweme[_\s-]?id[:\s=]+(\d{15,})/i) || blob.match(/\b(\d{19})\b/);
+  return fromText ? fromText[1] : "";
+}
+
+function findExistingVideo(awemeId) {
+  if (!awemeId) return null;
+  const hits = walkVideos(downloadDir()).filter(
+    (item) => item.size > 0 && item.path.includes(awemeId)
+  );
+  hits.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return hits[0] || null;
+}
+
+function alreadyHaveWork(logs) {
+  return (logs || []).some((line) => /下载目录里已有该作品/.test(line));
+}
+
+function errorDetail(logs) {
+  return (logs || [])
+    .filter((line) => {
+      if (/[│|]\s*Failed\s*[│|]/.test(line)) return false;
+      if (/[│|]\s*Success Rate\s*[│|]/.test(line)) return false;
+      if (/跳过\s*\/\s*失败原因/.test(line)) return false;
+      return /error|fail|失败|无效|登录|invalid|unable|denied/i.test(line);
+    })
+    .slice(-3)
+    .join("；");
+}
+
+const DOUYIN_URL_RE = /https?:\/\/(?:v\.)?(?:www\.)?(?:ies)?douyin\.com\/[^\s<>"']+/i;
+const BARE_DOUYIN_URL_RE = /(?:^|\s)((?:v\.)?(?:www\.)?(?:ies)?douyin\.com\/[^\s<>"']+)/i;
+
+function cleanExtractedUrl(url) {
+  return String(url || "").replace(/[),.;:，。、\/]*$/, (tail) => (tail.includes("/") ? "/" : ""));
+}
+
+function extractDouyinUrl(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const direct = text.match(DOUYIN_URL_RE);
+  if (direct) return cleanExtractedUrl(direct[0]);
+  const bare = text.match(BARE_DOUYIN_URL_RE);
+  if (bare) return cleanExtractedUrl("https://" + bare[1]);
+  return "";
+}
+
+function looksLikeDouyinUrl(value) {
+  return !!extractDouyinUrl(value);
+}
+
+function downloadUrl(url, { onLog } = {}) {
+  return new Promise((resolve, reject) => {
+    const target = extractDouyinUrl(url);
+    if (!target) {
+      return reject(new Error("请粘贴有效的抖音链接。分享口令里需要包含 v.douyin.com 或 douyin.com 地址。"));
+    }
+    const status = cookieStatus();
+    if (!status.ok) {
+      const err = new Error("还没有有效的抖音登录信息。请先点击「登录抖音」，在打开的官方页面登录后再保存。");
+      err.code = "NEED_LOGIN";
+      return reject(err);
+    }
+
+    ensureDownloaderConfig();
+    const before = walkVideos(downloadDir());
+    const python = resolvePython();
+    const args = [];
+    if (python === "py") args.push("-3");
+    args.push(
+      path.join(engineRoot(), "run.py"),
+      "-u",
+      target,
+      "-p",
+      downloadDir(),
+      "-c",
+      configPath()
+    );
+    if (onLog) onLog(`解析后的链接：${target}`);
+
+    const child = spawn(python, args, {
+      cwd: engineRoot(),
+      windowsHide: true,
+      env: {
+        ...process.env,
+        PYTHONIOENCODING: "utf-8",
+        PYTHONUTF8: "1",
+        PYTHONPATH: engineRoot(),
+      },
+    });
+
+    const logs = [];
+    const emit = (chunk, stream) => {
+      const text = chunk.toString("utf8");
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        logs.push(trimmed);
+        if (onLog) onLog(trimmed, stream);
+      }
+    };
+    child.stdout.on("data", (chunk) => emit(chunk, "stdout"));
+    child.stderr.on("data", (chunk) => emit(chunk, "stderr"));
+    child.on("error", (err) => reject(err));
+    child.on("close", (code) => {
+      const after = walkVideos(downloadDir());
+      const reused = alreadyHaveWork(logs);
+      const video = findNewVideo(before, after) || findExistingVideo(extractAwemeId(target, logs));
+      const detail = errorDetail(logs);
+      if (code === 3) {
+        const err = new Error(detail || "抖音登录已失效，请重新登录后再下载。");
+        err.code = "NEED_LOGIN";
+        return reject(err);
+      }
+      if (video && video.size > 0) {
+        if (reused && onLog) onLog(`目录里已有该作品，继续处理：${video.path}`);
+        return resolve({ videoPath: video.path, exitCode: code, url: target, reused });
+      }
+      if (code && code !== 0) {
+        return reject(new Error(detail || `下载失败（退出码 ${code}）。请确认链接有效，且已登录抖音。`));
+      }
+      reject(new Error(detail || "下载结束，但没有找到新的视频文件。"));
+    });
+  });
+}
+
+module.exports = {
+  engineRoot,
+  downloadDir,
+  cookiesPath,
+  cookieStatus,
+  writeCookies,
+  readCookies,
+  downloadUrl,
+  looksLikeDouyinUrl,
+  extractDouyinUrl,
+  ensureDownloaderConfig,
+};

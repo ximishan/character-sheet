@@ -1,0 +1,26 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("api", {
+  getState: () => ipcRenderer.invoke("get-state"),
+  chooseVideo: () => ipcRenderer.invoke("choose-video"),
+  processVideo: (videoPath) => ipcRenderer.invoke("process-video", videoPath),
+  sendToDoubao: (payload) => ipcRenderer.invoke("send-to-doubao", payload),
+  saveLatest: () => ipcRenderer.invoke("save-latest"),
+  generateDedup: () => ipcRenderer.invoke("generate-dedup"),
+  setWatching: (enabled) => ipcRenderer.invoke("set-watching", enabled),
+  setPrompt: (prompt) => ipcRenderer.invoke("set-prompt", prompt),
+  setAutoSend: (enabled) => ipcRenderer.invoke("set-auto-send", enabled),
+  setAttachAll: (enabled) => ipcRenderer.invoke("set-attach-all", enabled),
+  reloadDoubao: () => ipcRenderer.invoke("reload-doubao"),
+  downloadUrl: (url) => ipcRenderer.invoke("download-url", url),
+  loginDouyin: () => ipcRenderer.invoke("login-douyin"),
+  saveDouyinLogin: () => ipcRenderer.invoke("save-douyin-login"),
+  openOutputFolder: () => ipcRenderer.invoke("open-output-folder"),
+  onEvent: (handler) => {
+    const listener = (_event, data) => handler(data);
+    ipcRenderer.on("ui-event", listener);
+    return () => ipcRenderer.removeListener("ui-event", listener);
+  },
+});
