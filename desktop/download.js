@@ -3,7 +3,7 @@
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { projectRoot, resolvePython } = require("./python");
+const { projectRoot, resolvePython, migrateDownloadTree, relocateVideoIntoDateLayer } = require("./python");
 
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".mkv", ".webm"]);
 
@@ -207,6 +207,11 @@ function downloadUrl(url, { onLog } = {}) {
     }
 
     ensureDownloaderConfig();
+    try {
+      migrateDownloadTree(downloadDir());
+    } catch (_) {
+      /* keep the download even if an older folder cannot be moved */
+    }
     const before = walkVideos(downloadDir());
     const python = resolvePython();
     const args = [];
@@ -257,8 +262,14 @@ function downloadUrl(url, { onLog } = {}) {
         return reject(err);
       }
       if (video && video.size > 0) {
-        if (reused && onLog) onLog(`目录里已有该作品，继续处理：${video.path}`);
-        return resolve({ videoPath: video.path, exitCode: code, url: target, reused });
+        let videoPath = video.path;
+        try {
+          videoPath = relocateVideoIntoDateLayer(video.path, downloadDir());
+        } catch (_) {
+          videoPath = video.path;
+        }
+        if (reused && onLog) onLog(`目录里已有该作品，继续处理：${videoPath}`);
+        return resolve({ videoPath, exitCode: code, url: target, reused });
       }
       if (code && code !== 0) {
         return reject(new Error(detail || `下载失败（退出码 ${code}）。请确认链接有效，且已登录抖音。`));

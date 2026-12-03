@@ -91,7 +91,11 @@ test("no known video folder uses the unassigned fallback, not the old dump", () 
     assert.equal(fs.existsSync(legacyDir), legacyExisted);
   } finally {
     if (!downloadsExisted) fs.rmSync(downloads, { recursive: true, force: true });
-    else if (!fallbackExisted) fs.rmSync(fallback, { recursive: true, force: true });
+    else if (!fallbackExisted) {
+      fs.rmSync(fallback, { recursive: true, force: true });
+      const parent = path.dirname(fallback);
+      if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) fs.rmdirSync(parent);
+    }
   }
 });
 
@@ -101,6 +105,78 @@ test("an explicit sheet path outside the old dump is kept", () => {
     const preferred = path.join(videoDir, "2026-11-20_你蝶来了_角色设定图.png");
     const dest = python.sheetDownloadPath(preferred, "other.png", videoPath);
     assert.equal(dest, preferred);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("downloads gain a YYYYMMDD layer and keep the per-video folder", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "cs-dl-"));
+  const folder = "2026-11-28_灭霸你是专业的#灭霸#灭建国#nct #boss #董思成_7713244509056084899";
+  const videoName = `${folder}.mp4`;
+  const video = path.join(root, "Serena", folder, videoName);
+  fs.mkdirSync(path.dirname(video), { recursive: true });
+  fs.writeFileSync(video, "video");
+  fs.writeFileSync(path.join(path.dirname(video), "picked_01.jpg"), "frame");
+
+  const already = path.join(root, "Serena", "20261110", "2026-11-10_她真好看_1111111111111111111");
+  fs.mkdirSync(already, { recursive: true });
+  fs.writeFileSync(path.join(already, "keep.mp4"), "keep");
+
+  const dupFolder = "2026-11-20_你蝶来了_1234567890123456789";
+  const dupSrc = path.join(root, "张奇奇", dupFolder);
+  const dupDest = path.join(root, "张奇奇", "20261120", dupFolder);
+  fs.mkdirSync(dupSrc, { recursive: true });
+  fs.mkdirSync(dupDest, { recursive: true });
+  fs.writeFileSync(path.join(dupSrc, "2026-11-20_你蝶来了_角色设定图.png"), "source-sheet");
+  fs.writeFileSync(path.join(dupDest, "2026-11-20_你蝶来了_角色设定图.png"), "dest-sheet");
+  fs.writeFileSync(path.join(dupSrc, "2026-11-20_张奇奇_角色设定图.png"), "zhang-source");
+  fs.writeFileSync(path.join(dupDest, "2026-11-20_张奇奇_角色设定图.png"), "zhang-dest");
+  fs.writeFileSync(path.join(root, "张奇奇", "2026-11-20_张奇奇_角色设定图.png"), "loose-sheet");
+
+  try {
+    const dir = python.outputDirFor({ videoPath: video, downloadsRoot: root });
+    const expected = path.join(root, "Serena", "20261128", folder);
+    assert.equal(dir, path.resolve(expected));
+    assert.equal(path.basename(dir), folder);
+    assert.notEqual(path.basename(path.dirname(dir)), "Serena");
+    assert.equal(fs.readFileSync(path.join(expected, videoName), "utf8"), "video");
+    assert.equal(fs.readFileSync(path.join(expected, "picked_01.jpg"), "utf8"), "frame");
+    assert.ok(!fs.existsSync(path.dirname(video)));
+    assert.equal(fs.readFileSync(path.join(already, "keep.mp4"), "utf8"), "keep");
+    assert.ok(!fs.existsSync(path.join(root, "Serena", "20261110", "20261110")));
+
+    const moved = python.migrateDownloadTree(root);
+    assert.equal(moved.length, 0);
+    assert.equal(
+      fs.readFileSync(path.join(dupDest, "2026-11-20_你蝶来了_角色设定图.png"), "utf8"),
+      "dest-sheet"
+    );
+    assert.equal(
+      fs.readFileSync(path.join(dupSrc, "2026-11-20_你蝶来了_角色设定图.png"), "utf8"),
+      "source-sheet"
+    );
+    assert.equal(
+      fs.readFileSync(path.join(dupDest, "2026-11-20_张奇奇_角色设定图.png"), "utf8"),
+      "zhang-dest"
+    );
+    assert.equal(
+      fs.readFileSync(path.join(dupSrc, "2026-11-20_张奇奇_角色设定图.png"), "utf8"),
+      "zhang-source"
+    );
+    assert.equal(
+      fs.readFileSync(path.join(root, "张奇奇", "2026-11-20_张奇奇_角色设定图.png"), "utf8"),
+      "loose-sheet"
+    );
+
+    const again = python.migrateDownloadTree(root);
+    assert.equal(again.length, 0);
+    assert.equal(python.compactDateFromName(folder), "20261128");
+    const fallback = python.fallbackOutputDir(new Date(2026, 10, 28, 12));
+    assert.equal(
+      fallback,
+      path.join(python.downloadsRoot(), "_未关联作品", "20261128")
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

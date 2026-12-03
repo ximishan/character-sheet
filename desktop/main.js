@@ -1043,6 +1043,8 @@ async function processVideo(videoPath, options = {}) {
     emit("status");
   }
   try {
+    const relocated = python.relocateVideoIntoDateLayer(videoPath);
+    if (relocated) videoPath = relocated;
     uiState.videoPath = videoPath;
     uiState.frames = [];
     uiState.framesDir = "";
@@ -1230,6 +1232,16 @@ function registerIpc() {
   ipcMain.handle("login-douyin", async () => openDouyinLogin());
   ipcMain.handle("save-douyin-login", async () => saveDouyinCookies());
   ipcMain.handle("open-output-folder", async () => {
+    if (uiState.videoPath) {
+      const oldDir = path.resolve(path.dirname(uiState.videoPath));
+      const relocated = python.relocateVideoIntoDateLayer(uiState.videoPath);
+      if (relocated && path.resolve(relocated) !== path.resolve(uiState.videoPath)) {
+        uiState.videoPath = relocated;
+        if (uiState.sheetPath && path.resolve(path.dirname(uiState.sheetPath)) === oldDir) {
+          uiState.sheetPath = path.join(path.dirname(relocated), path.basename(uiState.sheetPath));
+        }
+      }
+    }
     const dir = python.outputDirFor({
       videoPath: uiState.videoPath,
       sheetPath: uiState.sheetPath,
@@ -1479,10 +1491,17 @@ async function runAutoProcessIfRequested() {
 }
 
 app.whenReady().then(() => {
+  let movedDownloads = [];
+  try {
+    movedDownloads = python.migrateDownloadTree();
+  } catch (err) {
+    console.warn("migrate downloads", err);
+  }
   uiState.watchDir = defaultWatchDir();
   installDouyinCookieWatcher();
   registerIpc();
   createWindow();
+  if (movedDownloads.length) log(`已按日期整理 ${movedDownloads.length} 个作品目录`);
   saveDouyinCookies({ quiet: true }).catch(() => {});
   setTimeout(() => {
     runAutoProcessIfRequested().catch((err) => {
