@@ -425,16 +425,117 @@ function clampCrop(rect, bounds) {
   return { x, y, width, height };
 }
 
-function exportVariants(canvas, variants, destDir, title, kind) {
-  const paths = [];
+function characterCropRects(canvas) {
   const size = canvas.getSize();
-  variants.forEach((rect, index) => {
-    const scaledRect = {
+  const row = findCharacterRow(canvas);
+  if (!row) {
+    return CHARACTER_VARIANTS.map((rect) => ({
       x: scaled(rect.x),
       y: scaled(rect.y),
       width: scaled(rect.width),
       height: scaled(rect.height),
-    };
+    }));
+  }
+  // Small dark margins around the character photo and the plus, with slight jitter.
+  const jitter = [
+    { top: 52, bottom: 56, x: 18, right: 8 },
+    { top: 64, bottom: 62, x: 16, right: 6 },
+    { top: 44, bottom: 50, x: 4, right: 2 },
+  ];
+  return jitter.map((pad) =>
+    clampCrop(
+      {
+        x: pad.x,
+        y: row.y - pad.top,
+        width: size.width - pad.x - pad.right,
+        height: row.height + pad.top + pad.bottom,
+      },
+      size
+    )
+  );
+}
+
+function findCharacterRow(canvas) {
+  const { width, height } = canvas.getSize();
+  if (width < 10 || height < 10) return null;
+  const bitmap = canvas.toBitmap();
+  const searchTop = Math.floor(height * 0.45);
+  const hits = [];
+  for (let y = searchTop; y < height; y += 1) {
+    let whiteRun = 0;
+    let plateRun = 0;
+    let hit = false;
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const b = bitmap[i];
+      const g = bitmap[i + 1];
+      const r = bitmap[i + 2];
+      if (r > 210 && g > 210 && b > 210) {
+        whiteRun += 1;
+        if (whiteRun >= 25) hit = true;
+      } else {
+        whiteRun = 0;
+      }
+      const lum = Math.max(r, g, b);
+      const sat = lum - Math.min(r, g, b);
+      if (lum >= 45 && lum <= 70 && sat <= 15) {
+        plateRun += 1;
+        if (plateRun >= 60) hit = true;
+      } else {
+        plateRun = 0;
+      }
+    }
+    hits.push(hit);
+  }
+  let best = null;
+  let start = -1;
+  for (let i = 0; i <= hits.length; i += 1) {
+    const on = i < hits.length && hits[i];
+    if (on && start < 0) start = i;
+    if (!on && start >= 0) {
+      const len = i - start;
+      if (!best || len > best.len) best = { start, len };
+      start = -1;
+    }
+  }
+  if (!best || best.len < 80) return null;
+  const y0 = searchTop + best.start;
+  const y1 = y0 + best.len - 1;
+  let minX = width;
+  let maxX = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const b = bitmap[i];
+      const g = bitmap[i + 1];
+      const r = bitmap[i + 2];
+      const white = r > 210 && g > 210 && b > 210;
+      const lum = Math.max(r, g, b);
+      const sat = lum - Math.min(r, g, b);
+      const plate = lum >= 45 && lum <= 70 && sat <= 15;
+      if (white || plate) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  if (maxX <= minX) return null;
+  return { x: minX, y: y0, width: maxX - minX + 1, height: y1 - y0 + 1 };
+}
+
+function exportVariants(canvas, variants, destDir, title, kind, options = {}) {
+  const paths = [];
+  const size = canvas.getSize();
+  const alreadyScaled = !!options.alreadyScaled;
+  variants.forEach((rect, index) => {
+    const scaledRect = alreadyScaled
+      ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      : {
+          x: scaled(rect.x),
+          y: scaled(rect.y),
+          width: scaled(rect.width),
+          height: scaled(rect.height),
+        };
     const cropped = canvas.crop(clampCrop(scaledRect, size));
     const dest = path.join(destDir, `${title}_${kind}_去重${index + 1}.png`);
     fs.writeFileSync(dest, cropped.toPNG());
@@ -467,7 +568,12 @@ async function generate(options = {}) {
   const title = shortTitle(videoPath, sheetPath);
   const destDir = dedupDir(videoPath, sheetPath);
   const covers = exportVariants(canvas, COVER_VARIANTS, destDir, title, "封面");
-  const characters = exportVariants(canvas, CHARACTER_VARIANTS, destDir, title, "人物");
+  const characterRects = characterCropRects(canvas);
+  if (onLog && characterRects[0]) {
+    const r = characterRects[0];
+    onLog(`人物裁剪：x=${r.x} y=${r.y} w=${r.width} h=${r.height}`);
+  }
+  const characters = exportVariants(canvas, characterRects, destDir, title, "人物", { alreadyScaled: true });
   const files = [...covers, ...characters];
   if (onLog) {
     onLog(`已生成 ${files.length} 张去重截图，保存到：${destDir}`);
@@ -483,4 +589,6 @@ module.exports = {
   findExistingCover,
   COVER_VARIANTS,
   CHARACTER_VARIANTS,
+  findCharacterRow,
+  characterCropRects,
 };
