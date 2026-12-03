@@ -5,7 +5,8 @@
   "description": "Watch Douzy downloads, extract character frames, and generate a sheet in official Doubao web chat.",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test output-paths.test.js"
   },
   "devDependencies": {
     "electron": "^33.4.11"

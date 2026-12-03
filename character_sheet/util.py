@@ -60,11 +60,13 @@ def is_video(path: Path) -> bool:
 
 
 def sheet_path_for(video: Path, output_dir: Path | None = None) -> Path:
+    """Character sheet next to the video, unless ``output_dir`` overrides the folder."""
     folder = output_dir if output_dir else video.parent
     return folder / f"{video.stem}{SHEET_SUFFIX}"
 
 
 def frames_dir_for(video: Path, output_dir: Path | None = None) -> Path:
+    """Picked frames in ``{video folder}/{stem}_frames``."""
     folder = output_dir if output_dir else video.parent
     return folder / f"{video.stem}{FRAMES_DIR_SUFFIX}"
 

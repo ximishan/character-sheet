@@ -50,8 +50,8 @@ function chromePath() {
   return path.join(__dirname, "assets", "jimeng-chrome.png");
 }
 
-function dedupDir() {
-  const dir = path.join(python.sheetDir(), "去重");
+function dedupDir(videoPath = "", sheetPath = "") {
+  const dir = python.outputDirFor({ videoPath, sheetPath });
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -461,7 +461,7 @@ async function generate(options = {}) {
   if (onLog) onLog(`使用人物设定图：${sheetPath}`);
   const canvas = await captureComposite(coverPath, sheetPath);
   const title = shortTitle(videoPath, sheetPath);
-  const destDir = dedupDir();
+  const destDir = dedupDir(videoPath, sheetPath);
   const covers = exportVariants(canvas, COVER_VARIANTS, destDir, title, "封面");
   const characters = exportVariants(canvas, CHARACTER_VARIANTS, destDir, title, "人物");
   const files = [...covers, ...characters];
