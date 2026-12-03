@@ -32,10 +32,14 @@ const COVER_VARIANTS = [
   { x: 8, y: 5, width: 490, height: 331 },
 ];
 
+// Frame the character thumbnail and the plus, not the cover.
+// On jimeng-chrome.png (498×620) the slot is y=418–520 and the plus plate
+// is x=254–356, y=418–519. Crops that start near y=315 include the tilted
+// cover's lower edge and ~100px of empty panel above the photo.
 const CHARACTER_VARIANTS = [
-  { x: 9, y: 321, width: 485, height: 289 },
-  { x: 8, y: 316, width: 489, height: 289 },
-  { x: 2, y: 315, width: 496, height: 298 },
+  { x: 9, y: 392, width: 485, height: 156 },
+  { x: 8, y: 386, width: 489, height: 162 },
+  { x: 2, y: 396, width: 496, height: 150 },
 ];
 
 function scaled(px) {
