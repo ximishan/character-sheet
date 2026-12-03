@@ -416,6 +416,40 @@ function looksLikeVideoFolder(dir) {
   });
 }
 
+function describeVideoFolder(videoFolder, root) {
+  const rel = path.relative(path.resolve(root), path.resolve(videoFolder));
+  const parts = rel.split(path.sep).filter(Boolean);
+  if (parts.length < 2) return null;
+  if (isDateLayerName(parts[0]) && parts.length >= 3 && !isDateLayerName(parts[1])) {
+    return { author: parts[1], currentDate: parts[0], dateFirst: true };
+  }
+  if (!isDateLayerName(parts[0]) && parts.length >= 3 && isDateLayerName(parts[1])) {
+    return { author: parts[0], currentDate: parts[1], dateFirst: false };
+  }
+  if (!isDateLayerName(parts[0]) && parts.length >= 2 && !isDateLayerName(parts[1])) {
+    return { author: parts[0], currentDate: "", dateFirst: false };
+  }
+  return null;
+}
+
+function removeEmptyParents(dir, root) {
+  let current = path.resolve(dir);
+  const base = path.resolve(root);
+  while (current !== base && current.startsWith(base + path.sep)) {
+    try {
+      if (!fs.existsSync(current)) {
+        current = path.dirname(current);
+        continue;
+      }
+      if (fs.readdirSync(current).length !== 0) break;
+      fs.rmdirSync(current);
+    } catch (_) {
+      break;
+    }
+    current = path.dirname(current);
+  }
+}
+
 function relocateDirectory(videoFolder, root, index) {
   const resolved = path.resolve(videoFolder);
   if (!fs.existsSync(resolved)) return resolved;
@@ -428,25 +462,16 @@ function relocateDirectory(videoFolder, root, index) {
   if (!stat.isDirectory()) return resolved;
   const name = path.basename(resolved);
   if (isDateLayerName(name)) return resolved;
-  const parent = path.dirname(resolved);
-  const parentName = path.basename(parent);
-  const authorDir = isDateLayerName(parentName) ? path.dirname(parent) : parent;
-  if (path.resolve(authorDir) === path.resolve(root)) return resolved;
+  const place = describeVideoFolder(resolved, root);
+  if (!place) return resolved;
   const ymd = downloadStampForFolder(resolved, index);
   if (!ymd) return resolved;
-  if (isDateLayerName(parentName) && parentName === ymd) return resolved;
-  const dest = path.join(authorDir, ymd, name);
+  if (place.dateFirst && place.currentDate === ymd) return resolved;
+  const dest = path.join(root, ymd, place.author, name);
   if (path.resolve(dest) === resolved) return resolved;
+  const oldParent = path.dirname(resolved);
   moveEntryNoDelete(resolved, dest);
-  if (!fs.existsSync(resolved)) {
-    try {
-      if (isDateLayerName(parentName) && fs.existsSync(parent) && fs.readdirSync(parent).length === 0) {
-        fs.rmdirSync(parent);
-      }
-    } catch (_) {
-      /* leave an empty date folder if it cannot be removed */
-    }
-  }
+  if (!fs.existsSync(resolved)) removeEmptyParents(oldParent, root);
   return fs.existsSync(dest) ? dest : resolved;
 }
 
@@ -465,31 +490,58 @@ function relocateVideoIntoDateLayer(videoPath, root = downloadsRoot()) {
   return fs.existsSync(resolved) ? resolved : preferred;
 }
 
-function migrateDownloadTree(root = downloadsRoot()) {
-  const base = path.resolve(root);
-  if (!fs.existsSync(base)) return [];
-  const index = readManifestStamps(base);
-  const moved = [];
-  let authors = [];
+function pushVideoFolder(folders, folder) {
+  if (looksLikeVideoFolder(folder)) folders.push(folder);
+}
+
+function collectVideoFolders(base) {
+  const folders = [];
+  let top = [];
   try {
-    authors = fs.readdirSync(base, { withFileTypes: true });
+    top = fs.readdirSync(base, { withFileTypes: true });
   } catch (_) {
-    return moved;
+    return folders;
   }
-  for (const author of authors) {
-    if (!author.isDirectory() || author.name.startsWith(".")) continue;
-    if (author.name === LEGACY_SHEET_DIR_NAME || isDateLayerName(author.name)) continue;
-    const authorPath = path.join(base, author.name);
+  for (const entry of top) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    if (entry.name === LEGACY_SHEET_DIR_NAME) continue;
+    const entryPath = path.join(base, entry.name);
+    if (isDateLayerName(entry.name)) {
+      let authors = [];
+      try {
+        authors = fs.readdirSync(entryPath, { withFileTypes: true });
+      } catch (_) {
+        continue;
+      }
+      for (const author of authors) {
+        if (!author.isDirectory() || author.name.startsWith(".")) continue;
+        const authorPath = path.join(entryPath, author.name);
+        if (looksLikeVideoFolder(authorPath)) {
+          folders.push(authorPath);
+          continue;
+        }
+        let videos = [];
+        try {
+          videos = fs.readdirSync(authorPath, { withFileTypes: true });
+        } catch (_) {
+          continue;
+        }
+        for (const video of videos) {
+          if (!video.isDirectory() || isDateLayerName(video.name)) continue;
+          pushVideoFolder(folders, path.join(authorPath, video.name));
+        }
+      }
+      continue;
+    }
     let children = [];
     try {
-      children = fs.readdirSync(authorPath, { withFileTypes: true });
+      children = fs.readdirSync(entryPath, { withFileTypes: true });
     } catch (_) {
       continue;
     }
-    const folders = [];
     for (const child of children) {
       if (!child.isDirectory() || child.name.startsWith(".")) continue;
-      const childPath = path.join(authorPath, child.name);
+      const childPath = path.join(entryPath, child.name);
       if (isDateLayerName(child.name)) {
         let nested = [];
         try {
@@ -499,31 +551,93 @@ function migrateDownloadTree(root = downloadsRoot()) {
         }
         for (const grand of nested) {
           if (!grand.isDirectory() || isDateLayerName(grand.name)) continue;
-          const folder = path.join(childPath, grand.name);
-          if (looksLikeVideoFolder(folder)) folders.push(folder);
+          pushVideoFolder(folders, path.join(childPath, grand.name));
         }
         continue;
       }
-      if (looksLikeVideoFolder(childPath)) folders.push(childPath);
+      pushVideoFolder(folders, childPath);
     }
-    for (const src of folders) {
-      try {
-        const dest = relocateDirectory(src, base, index);
-        if (!fs.existsSync(src) && path.resolve(dest) !== path.resolve(src)) moved.push(dest);
-      } catch (_) {
-        /* one locked folder must not stop the rest of the tree */
+  }
+  return folders;
+}
+
+function migrateLooseUnassigned(root) {
+  const srcRoot = path.join(root, UNASSIGNED_DIR_NAME);
+  if (path.resolve(path.dirname(srcRoot)) !== path.resolve(root) || !fs.existsSync(srcRoot)) return [];
+  const moved = [];
+  let names = [];
+  try {
+    names = fs.readdirSync(srcRoot);
+  } catch (_) {
+    return moved;
+  }
+  for (const name of names) {
+    const src = path.join(srcRoot, name);
+    try {
+      const stat = fs.statSync(src);
+      if (stat.isDirectory() && isDateLayerName(name)) {
+        let inner = [];
+        try {
+          inner = fs.readdirSync(src);
+        } catch (_) {
+          continue;
+        }
+        for (const child of inner) {
+          if (looksLikeVideoFolder(path.join(src, child))) continue;
+          const from = path.join(src, child);
+          const dest = path.join(root, name, UNASSIGNED_DIR_NAME, child);
+          try {
+            moveEntryNoDelete(from, dest);
+            if (!fs.existsSync(from)) moved.push(dest);
+          } catch (_) {
+            /* keep going */
+          }
+        }
+        removeEmptyParents(src, root);
+        continue;
       }
+      if (looksLikeVideoFolder(src)) continue;
+      const when = earliestFileTime(src);
+      const ymd = when ? shanghaiStamp(when) : "";
+      if (!ymd) continue;
+      const dest = path.join(root, ymd, UNASSIGNED_DIR_NAME, name);
+      moveEntryNoDelete(src, dest);
+      if (!fs.existsSync(src)) moved.push(dest);
+    } catch (_) {
+      /* one locked file must not stop the rest */
     }
+  }
+  removeEmptyParents(srcRoot, root);
+  return moved;
+}
+
+function migrateDownloadTree(root = downloadsRoot()) {
+  const base = path.resolve(root);
+  if (!fs.existsSync(base)) return [];
+  const index = readManifestStamps(base);
+  const moved = [];
+  for (const src of collectVideoFolders(base)) {
+    try {
+      const dest = relocateDirectory(src, base, index);
+      if (!fs.existsSync(src) && path.resolve(dest) !== path.resolve(src)) moved.push(dest);
+    } catch (_) {
+      /* one locked folder must not stop the rest of the tree */
+    }
+  }
+  try {
+    moved.push(...migrateLooseUnassigned(base));
+  } catch (_) {
+    /* unassigned leftovers are retried next startup */
   }
   return moved;
 }
 
 // Where a sheet, the six dedup PNGs, and「打开生成目录」go:
-// 1. Innermost directory of the current video (downloads/作者/YYYYMMDD/作品文件夹/).
+// 1. Innermost directory of the current video (downloads/YYYYMMDD/作者/作品文件夹/).
 // 2. Directory of an existing sheet, when that sheet is not in the old shared dump.
-// 3. downloads/_未关联作品/YYYYMMDD (today in Asia/Shanghai) when no video folder is known.
+// 3. downloads/YYYYMMDD/_未关联作品 (today in Asia/Shanghai) when no video folder is known.
 function fallbackOutputDir(date = new Date()) {
-  return path.join(downloadsRoot(), UNASSIGNED_DIR_NAME, todayStamp(date));
+  return path.join(downloadsRoot(), todayStamp(date), UNASSIGNED_DIR_NAME);
 }
 
 function outputDirFor(options = {}) {

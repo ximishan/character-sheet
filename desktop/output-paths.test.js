@@ -122,7 +122,7 @@ test("date layer is the download day in Asia/Shanghai, not the title date", () =
   assert.equal(python.stampFromRecordedAt("2026-12-03T16:30:00Z"), "20261204");
   assert.equal(python.shanghaiStamp(new Date("2026-11-28T03:00:00Z")), "20261128");
   const fallback = python.fallbackOutputDir(new Date("2026-11-28T03:00:00Z"));
-  assert.equal(fallback, path.join(python.downloadsRoot(), "_未关联作品", "20261128"));
+  assert.equal(fallback, path.join(python.downloadsRoot(), "20261128", "_未关联作品"));
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cs-dl-"));
   const folder = "2026-11-21_遐蝶～_7713244509056084899";
@@ -140,7 +140,7 @@ test("date layer is the download day in Asia/Shanghai, not the title date", () =
       recorded_at: "2026-12-03T08:00:00+08:00",
       date: "2026-11-10",
       aweme_id: "1111111111111111111",
-      file_paths: ["Serena/20261203/2026-11-10_她真好看_1111111111111111111/keep.mp4"],
+      file_paths: ["20261203/Serena/2026-11-10_她真好看_1111111111111111111/keep.mp4"],
     },
   ];
   fs.writeFileSync(
@@ -148,7 +148,7 @@ test("date layer is the download day in Asia/Shanghai, not the title date", () =
     manifest.map((row) => JSON.stringify(row)).join("\n") + "\n"
   );
 
-  const already = path.join(root, "Serena", "20261203", "2026-11-10_她真好看_1111111111111111111");
+  const already = path.join(root, "20261203", "Serena", "2026-11-10_她真好看_1111111111111111111");
   writeVideo(already, "keep.mp4", "keep");
 
   const dupFolder = "2026-11-20_你蝶来了_1234567890123456789";
@@ -159,7 +159,7 @@ test("date layer is the download day in Asia/Shanghai, not the title date", () =
   fs.utimesSync(dupSrc, downloadedAt, downloadedAt);
   fs.writeFileSync(path.join(dupSrc, "2026-11-20_你蝶来了_角色设定图.png"), "source-sheet");
   fs.writeFileSync(path.join(dupSrc, "2026-11-20_张奇奇_角色设定图.png"), "zhang-source");
-  const dupDest = path.join(root, "张奇奇", "20261202", dupFolder);
+  const dupDest = path.join(root, "20261202", "张奇奇", dupFolder);
   fs.mkdirSync(dupDest, { recursive: true });
   fs.writeFileSync(path.join(dupDest, "2026-11-20_你蝶来了_角色设定图.png"), "dest-sheet");
   fs.writeFileSync(path.join(dupDest, "2026-11-20_张奇奇_角色设定图.png"), "zhang-dest");
@@ -168,20 +168,22 @@ test("date layer is the download day in Asia/Shanghai, not the title date", () =
   const blockedFolder = "2026-11-21_锁住_2222222222222222222";
   const blockedVideo = writeVideo(path.join(root, "Bad", blockedFolder), `${blockedFolder}.mp4`, "locked");
   fs.utimesSync(blockedVideo, downloadedAt, downloadedAt);
-  fs.writeFileSync(path.join(root, "Bad", "20261202"), "not-a-directory");
+  fs.mkdirSync(path.join(root, "20261202"), { recursive: true });
+  fs.writeFileSync(path.join(root, "20261202", "Bad"), "not-a-directory");
 
   try {
     const dir = python.outputDirFor({ videoPath: video, downloadsRoot: root });
-    const expected = path.join(root, "Serena", "20261203", folder);
+    const expected = path.join(root, "20261203", "Serena", folder);
     assert.equal(dir, path.resolve(expected));
     assert.equal(path.basename(dir), folder);
-    assert.equal(path.basename(path.dirname(dir)), "20261203");
+    assert.equal(path.basename(path.dirname(dir)), "Serena");
+    assert.equal(path.basename(path.dirname(path.dirname(dir))), "20261203");
     assert.notEqual(path.basename(path.dirname(dir)), "20261121");
     assert.equal(fs.readFileSync(path.join(expected, videoName), "utf8"), "video");
     assert.equal(fs.readFileSync(path.join(expected, "picked_01.jpg"), "utf8"), "frame");
     assert.ok(!fs.existsSync(path.dirname(video)));
     assert.equal(fs.readFileSync(path.join(already, "keep.mp4"), "utf8"), "keep");
-    assert.ok(!fs.existsSync(path.join(root, "Serena", "20261203", "20261203")));
+    assert.ok(!fs.existsSync(path.join(root, "20261203", "20261203")));
 
     python.migrateDownloadTree(root);
     assert.equal(fs.readFileSync(path.join(dupDest, `${dupFolder}.mp4`), "utf8"), "dup-video");
@@ -230,7 +232,7 @@ test("a folder parked under the title date is moved to the download date", () =>
   );
   try {
     const moved = python.migrateDownloadTree(root);
-    const dest = path.join(root, "Serena", "20261203", folder);
+    const dest = path.join(root, "20261203", "Serena", folder);
     assert.equal(moved.length, 1);
     assert.equal(fs.readFileSync(path.join(dest, path.basename(video)), "utf8"), "video");
     assert.ok(!fs.existsSync(path.dirname(video)));
