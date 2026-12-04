@@ -242,6 +242,21 @@ test("a folder parked under the title date is moved to the download date", () =>
   }
 });
 
+test("long Douyin titles keep sheet and dedup names under the Windows path budget", () => {
+  const stem =
+    "2026-10-25_姬子真好看，听说你也喜欢 (评论和姬子约会) #姬子  #崩坏星穹铁道  #月升之前与兽共舞 ck_@目玉冬枫_7700457008323804328";
+  assert.equal(python.shortTitleFromVideo(`${stem}.mp4`), "2026-10-25_姬子真好看，听说你也喜欢");
+  const dir = path.join(
+    "D:\\project\\python\\character-sheet\\downloads\\20261204\\哎呀 迷路了 迷路了",
+    stem
+  );
+  const sheet = python.fitLeafName(dir, `${python.shortTitleFromVideo(`${stem}.mp4`)}_角色设定图.png`);
+  const dedup = python.fitLeafName(dir, `${python.shortTitleFromVideo(`${stem}.mp4`)}_封面_去重1.png`);
+  assert.ok(path.join(dir, sheet).length <= 240);
+  assert.ok(path.join(dir, dedup).length <= 240);
+  assert.equal(python.shortTitleFromVideo("7700457008323804328.mp4"), "7700457008323804328");
+});
+
 test("desktop save and open-folder paths no longer use the shared sheet dump", () => {
   const mainSrc = fs.readFileSync(path.join(__dirname, "main.js"), "utf8");
   const dedupSrc = fs.readFileSync(path.join(__dirname, "jimeng-dedup.js"), "utf8");

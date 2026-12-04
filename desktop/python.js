@@ -652,6 +652,9 @@ function outputDirFor(options = {}) {
   return fallbackOutputDir(options.now instanceof Date ? options.now : new Date());
 }
 
+const WINDOWS_PATH_BUDGET = 240;
+const TITLE_SLUG_LIMIT = 12;
+
 function sanitizeFileName(name) {
   const cleaned = String(name || "")
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
@@ -663,21 +666,34 @@ function sanitizeFileName(name) {
 
 function shortTitleFromVideo(videoPath) {
   const name = path.parse(videoPath).name;
+  const id = (name.match(/(\d{15,20})$/) || [])[1] || "";
   const date = (name.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
   let title = name
     .replace(/^\d{4}-\d{2}-\d{2}_?/, "")
     .replace(/_?\d{15,}$/, "")
     .replace(/#[^#\s]*/g, " ")
+    .replace(/[（(][^）)]*[）)]?/g, " ")
     .replace(/_+/g, " ");
   title = sanitizeFileName(title);
+  if (title.length > TITLE_SLUG_LIMIT) title = title.slice(0, TITLE_SLUG_LIMIT).trim();
+  if ((!title || title === "角色设定图") && id) return id;
   return date ? `${date}_${title}` : title;
+}
+
+function fitLeafName(dir, fileName) {
+  const ext = path.extname(fileName);
+  const base = path.basename(fileName, ext);
+  const room = WINDOWS_PATH_BUDGET - path.resolve(dir).length - 1 - ext.length;
+  if (room >= base.length) return fileName;
+  const keep = Math.max(1, room);
+  return `${base.slice(0, keep)}${ext}`;
 }
 
 function sheetPathFor(videoPath) {
   const dir = outputDirFor({ videoPath });
   fs.mkdirSync(dir, { recursive: true });
   const title = videoPath ? shortTitleFromVideo(videoPath) : "未命名";
-  return path.join(dir, `${title}_角色设定图.png`);
+  return path.join(dir, fitLeafName(dir, `${title}_角色设定图.png`));
 }
 
 function sheetDownloadPath(preferred, downloadName, videoPath) {
@@ -712,6 +728,7 @@ module.exports = {
   isLegacyCentralDump,
   sanitizeFileName,
   shortTitleFromVideo,
+  fitLeafName,
   sheetPathFor,
   sheetDownloadPath,
 };

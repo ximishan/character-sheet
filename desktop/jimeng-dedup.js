@@ -537,7 +537,7 @@ function exportVariants(canvas, variants, destDir, title, kind, options = {}) {
           height: scaled(rect.height),
         };
     const cropped = canvas.crop(clampCrop(scaledRect, size));
-    const dest = path.join(destDir, `${title}_${kind}_去重${index + 1}.png`);
+    const dest = path.join(destDir, python.fitLeafName(destDir, `${title}_${kind}_去重${index + 1}.png`));
     fs.writeFileSync(dest, cropped.toPNG());
     paths.push(dest);
   });

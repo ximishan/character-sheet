@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -59,16 +60,24 @@ def is_video(path: Path) -> bool:
     return path.is_file() and path.suffix.lower() in VIDEO_EXTS
 
 
+def _leaf_stem(video: Path) -> str:
+    """Short stable name. Repeating a long Douyin title blows past Windows MAX_PATH."""
+    match = re.search(r"(\d{15,20})$", video.stem)
+    if match:
+        return match.group(1)
+    return video.stem[:40] or "video"
+
+
 def sheet_path_for(video: Path, output_dir: Path | None = None) -> Path:
     """Character sheet next to the video, unless ``output_dir`` overrides the folder."""
     folder = output_dir if output_dir else video.parent
-    return folder / f"{video.stem}{SHEET_SUFFIX}"
+    return folder / f"{_leaf_stem(video)}{SHEET_SUFFIX}"
 
 
 def frames_dir_for(video: Path, output_dir: Path | None = None) -> Path:
-    """Picked frames in ``{video folder}/{stem}_frames``."""
+    """Picked frames in ``{video folder}/_frames``, not a copy of the video title."""
     folder = output_dir if output_dir else video.parent
-    return folder / f"{video.stem}{FRAMES_DIR_SUFFIX}"
+    return folder / "_frames"
 
 
 def looks_like_internal_path(path: Path) -> bool:
