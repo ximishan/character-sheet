@@ -6,8 +6,9 @@ cover: false
 avatar: false
 json: false
 folderstyle: true
-filename_template: "{date}_{title}_{id}"
-folder_template: "{date}_{title}_{id}"
+filename_template: "{id}"
+folder_template: "{id}"
+force_redownload: true
 cookies: auto
 auto_cookie: true
 database: false

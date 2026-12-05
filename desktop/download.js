@@ -3,7 +3,7 @@
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { projectRoot, resolvePython } = require("./python");
+const { projectRoot, resolvePython, migrateDownloadTree, relocateVideoIntoDateLayer } = require("./python");
 
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".mkv", ".webm"]);
 
@@ -44,8 +44,9 @@ function ensureDownloaderConfig() {
     "avatar: false",
     "json: false",
     "folderstyle: true",
-    'filename_template: "{date}_{title}_{id}"',
-    'folder_template: "{date}_{title}_{id}"',
+    'filename_template: "{id}"',
+    'folder_template: "{id}"',
+    "force_redownload: true",
     "cookies: auto",
     "auto_cookie: true",
     "database: false",
@@ -140,11 +141,13 @@ function findNewVideo(before, after) {
 }
 
 function extractAwemeId(url, logs = []) {
-  const fromUrl = String(url || "").match(/\/(?:video|note)\/(\d{15,})/);
-  if (fromUrl) return fromUrl[1];
   const blob = [url, ...(logs || [])].join("\n");
-  const fromText = blob.match(/aweme[_\s-]?id[:\s=]+(\d{15,})/i) || blob.match(/\b(\d{19})\b/);
-  return fromText ? fromText[1] : "";
+  const fromPath = blob.match(/\/(?:video|note|gallery)\/(\d{15,})/);
+  if (fromPath) return fromPath[1];
+  const fromLabel = blob.match(/(?:aweme(?:[_\s-]?id)?|video)\s*[:\s]+(\d{15,})/i);
+  if (fromLabel) return fromLabel[1];
+  const fromBare = blob.match(/\b(\d{19})\b/);
+  return fromBare ? fromBare[1] : "";
 }
 
 function findExistingVideo(awemeId) {
@@ -207,6 +210,11 @@ function downloadUrl(url, { onLog } = {}) {
     }
 
     ensureDownloaderConfig();
+    try {
+      migrateDownloadTree(downloadDir());
+    } catch (_) {
+      /* keep the download even if an older folder cannot be moved */
+    }
     const before = walkVideos(downloadDir());
     const python = resolvePython();
     const args = [];
@@ -248,17 +256,28 @@ function downloadUrl(url, { onLog } = {}) {
     child.on("error", (err) => reject(err));
     child.on("close", (code) => {
       const after = walkVideos(downloadDir());
-      const reused = alreadyHaveWork(logs);
-      const video = findNewVideo(before, after) || findExistingVideo(extractAwemeId(target, logs));
+      const awemeId = extractAwemeId(target, logs);
+      const fresh = findNewVideo(before, after);
+      const video = fresh || findExistingVideo(awemeId);
       const detail = errorDetail(logs);
       if (code === 3) {
         const err = new Error(detail || "抖音登录已失效，请重新登录后再下载。");
         err.code = "NEED_LOGIN";
         return reject(err);
       }
-      if (video && video.size > 0) {
-        if (reused && onLog) onLog(`目录里已有该作品，继续处理：${video.path}`);
-        return resolve({ videoPath: video.path, exitCode: code, url: target, reused });
+      if (fresh && fresh.size > 0) {
+        let videoPath = fresh.path;
+        try {
+          videoPath = relocateVideoIntoDateLayer(fresh.path, downloadDir(), { overwrite: true });
+        } catch (_) {
+          videoPath = fresh.path;
+        }
+        const hadCopy = !!(awemeId && before.some((item) => item.path.includes(awemeId)));
+        if (hadCopy && onLog) onLog(`已重新下载到今天的目录：${videoPath}`);
+        return resolve({ videoPath, exitCode: code, url: target, reused: false, redownloaded: hadCopy });
+      }
+      if (video && video.size > 0 && alreadyHaveWork(logs)) {
+        return reject(new Error("下载目录里已有该作品，但重新下载没有写入新文件。"));
       }
       if (code && code !== 0) {
         return reject(new Error(detail || `下载失败（退出码 ${code}）。请确认链接有效，且已登录抖音。`));
@@ -278,5 +297,6 @@ module.exports = {
   downloadUrl,
   looksLikeDouyinUrl,
   extractDouyinUrl,
+  extractAwemeId,
   ensureDownloaderConfig,
 };

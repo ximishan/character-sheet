@@ -19,7 +19,10 @@ class VideoDownloader(BaseDownloader):
         self._progress_set_item_total(1, "单作品下载")
         self._progress_update_step("下载作品", "单作品资源下载中")
 
-        should_download = await self._should_download(aweme_id)
+        should_download = await self._should_download(
+            aweme_id,
+            force=bool(self.config.get("force_redownload")),
+        )
         if not should_download and not self._comments_config():
             logger.info("Video %s already downloaded, skipping", aweme_id)
             result.skipped += 1

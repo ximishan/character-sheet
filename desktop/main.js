@@ -180,7 +180,7 @@ function createWindow() {
 
   sess.on("will-download", (event, item) => {
     try {
-      const dest = python.sheetDownloadPath(uiState.sheetPath, item.getFilename());
+      const dest = python.sheetDownloadPath(uiState.sheetPath, item.getFilename(), uiState.videoPath);
       const suggested = item.getFilename() || "sheet.png";
       const ext = path.extname(suggested) || ".png";
       const tmpPath = tempImagePath("download", ext);
@@ -774,7 +774,7 @@ async function saveImageToFile(src, dest) {
     return dest;
   }
   if (!src || src.startsWith("blob:")) {
-    throw new Error("无法读取生成图，请在豆包图片上用下载按钮，应用会拦截并保存到 downloads\\角色设定图。");
+    throw new Error("无法读取生成图，请在豆包图片上用下载按钮，应用会拦截并保存到当前视频所在文件夹。");
   }
   await new Promise((resolve, reject) => {
     const request = net.request({ method: "GET", url: src, session: doubaoSession() });
@@ -1043,12 +1043,14 @@ async function processVideo(videoPath, options = {}) {
     emit("status");
   }
   try {
+    const relocated = python.relocateVideoIntoDateLayer(videoPath);
+    if (relocated) videoPath = relocated;
     uiState.videoPath = videoPath;
     uiState.frames = [];
     uiState.framesDir = "";
     uiState.uploadedFrames = [];
     uiState.sheetPath = python.sheetPathFor(videoPath);
-    log(`设定图将统一保存到：${uiState.sheetPath}`);
+    log(`设定图将保存到该视频目录：${uiState.sheetPath}`);
     setStatus("正在从视频中抽取人物帧…");
     log(`开始抽帧：${videoPath}`);
     const result = await python.extractFrames(videoPath);
@@ -1230,7 +1232,20 @@ function registerIpc() {
   ipcMain.handle("login-douyin", async () => openDouyinLogin());
   ipcMain.handle("save-douyin-login", async () => saveDouyinCookies());
   ipcMain.handle("open-output-folder", async () => {
-    const dir = python.sheetDir();
+    if (uiState.videoPath) {
+      const oldDir = path.resolve(path.dirname(uiState.videoPath));
+      const relocated = python.relocateVideoIntoDateLayer(uiState.videoPath);
+      if (relocated && path.resolve(relocated) !== path.resolve(uiState.videoPath)) {
+        uiState.videoPath = relocated;
+        if (uiState.sheetPath && path.resolve(path.dirname(uiState.sheetPath)) === oldDir) {
+          uiState.sheetPath = path.join(path.dirname(relocated), path.basename(uiState.sheetPath));
+        }
+      }
+    }
+    const dir = python.outputDirFor({
+      videoPath: uiState.videoPath,
+      sheetPath: uiState.sheetPath,
+    });
     fs.mkdirSync(dir, { recursive: true });
     const error = await shell.openPath(dir);
     if (error) throw new Error(`无法打开生成目录：${error}`);
@@ -1476,10 +1491,17 @@ async function runAutoProcessIfRequested() {
 }
 
 app.whenReady().then(() => {
+  let movedDownloads = [];
+  try {
+    movedDownloads = python.migrateDownloadTree();
+  } catch (err) {
+    console.warn("migrate downloads", err);
+  }
   uiState.watchDir = defaultWatchDir();
   installDouyinCookieWatcher();
   registerIpc();
   createWindow();
+  if (movedDownloads.length) log(`已按日期整理 ${movedDownloads.length} 个作品目录`);
   saveDouyinCookies({ quiet: true }).catch(() => {});
   setTimeout(() => {
     runAutoProcessIfRequested().catch((err) => {
