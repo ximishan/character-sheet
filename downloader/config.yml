@@ -8,6 +8,7 @@ json: false
 folderstyle: true
 filename_template: "{id}"
 folder_template: "{id}"
+force_redownload: true
 cookies: auto
 auto_cookie: true
 database: false

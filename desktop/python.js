@@ -213,7 +213,7 @@ function isSizeMatchedSuperset(src, dest) {
   return true;
 }
 
-function copyTreeNoOverwrite(src, dest) {
+function copyTreeNoOverwrite(src, dest, overwrite = false) {
   fs.mkdirSync(dest, { recursive: true });
   let entries = [];
   try {
@@ -225,8 +225,8 @@ function copyTreeNoOverwrite(src, dest) {
     const from = path.join(src, entry.name);
     const to = path.join(dest, entry.name);
     try {
-      if (entry.isDirectory()) copyTreeNoOverwrite(from, to);
-      else if (entry.isFile() && !fs.existsSync(to)) {
+      if (entry.isDirectory()) copyTreeNoOverwrite(from, to, overwrite);
+      else if (entry.isFile() && (overwrite || !fs.existsSync(to))) {
         fs.copyFileSync(from, to);
         try {
           const stat = fs.statSync(from);
@@ -281,7 +281,8 @@ function removeVerifiedSource(src, dest) {
 
 // Move a directory. Never overwrite a destination file, and never delete the
 // source until every source file has a same-size copy at the destination.
-function moveEntryNoDelete(src, dest) {
+function moveEntryNoDelete(src, dest, options = {}) {
+  const overwrite = !!options.overwrite;
   if (!fs.existsSync(src)) return;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   if (!fs.existsSync(dest)) {
@@ -299,7 +300,7 @@ function moveEntryNoDelete(src, dest) {
     return;
   }
   if (srcStat.isDirectory()) {
-    copyTreeNoOverwrite(src, dest);
+    copyTreeNoOverwrite(src, dest, overwrite);
     removeVerifiedSource(src, dest);
     return;
   }
@@ -344,7 +345,12 @@ function readManifestStamps(root) {
     if (!record || typeof record !== "object") continue;
     const stamp = stampFromRecordedAt(record.recorded_at);
     if (!stamp) continue;
-    if (record.aweme_id) byId.set(String(record.aweme_id), stamp);
+    if (record.aweme_id) {
+      const id = String(record.aweme_id);
+      const list = byId.get(id) || [];
+      list.push(stamp);
+      byId.set(id, list);
+    }
     const rawPaths = [];
     if (Array.isArray(record.file_paths)) rawPaths.push(...record.file_paths);
     if (typeof record.file_path === "string") rawPaths.push(record.file_path);
@@ -389,14 +395,37 @@ function stampFromFilesystem(folder) {
   return earliest ? shanghaiStamp(earliest) : "";
 }
 
-function downloadStampForFolder(folder, index) {
-  const base = path.basename(folder);
-  const id = (base.match(/(?:^|_)(\d{15,20})$/) || [])[1];
-  if (id && index.byId.get(id)) return index.byId.get(id);
-  const resolved = path.resolve(folder);
-  if (index.byResolved.get(resolved)) return index.byResolved.get(resolved);
-  if (index.byFolderName.get(base)) return index.byFolderName.get(base);
-  return stampFromFilesystem(folder);
+function closestStamp(fileStamp, stamps) {
+  if (!stamps.length) return "";
+  if (!fileStamp) return stamps[stamps.length - 1];
+  if (stamps.includes(fileStamp)) return fileStamp;
+  const fileNum = Number(fileStamp);
+  let best = stamps[0];
+  let bestDiff = Math.abs(Number(best) - fileNum);
+  for (const stamp of stamps.slice(1)) {
+    const diff = Math.abs(Number(stamp) - fileNum);
+    if (diff < bestDiff) {
+      best = stamp;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
+function downloadStampForFolder(folder, index, root) {
+  const fileStamp = stampFromFilesystem(folder);
+  const place = root ? describeVideoFolder(folder, root) : null;
+  const id = (path.basename(folder).match(/(?:^|_)(\d{15,20})$/) || [])[1];
+  const stamps = (id && index.byId.get(id)) || [];
+  // A folder already filed under a real download day stays there, even if a
+  // later re-download appended a newer recorded_at for the same aweme id.
+  if (place && place.currentDate && (place.currentDate === fileStamp || stamps.includes(place.currentDate))) {
+    return place.currentDate;
+  }
+  const recorded = closestStamp(fileStamp, stamps);
+  if (recorded) return recorded;
+  if (fileStamp) return fileStamp;
+  return index.byFolderName.get(path.basename(folder)) || "";
 }
 
 function looksLikeVideoFolder(dir) {
@@ -450,7 +479,7 @@ function removeEmptyParents(dir, root) {
   }
 }
 
-function relocateDirectory(videoFolder, root, index) {
+function relocateDirectory(videoFolder, root, index, options = {}) {
   const resolved = path.resolve(videoFolder);
   if (!fs.existsSync(resolved)) return resolved;
   let stat;
@@ -464,18 +493,18 @@ function relocateDirectory(videoFolder, root, index) {
   if (isDateLayerName(name)) return resolved;
   const place = describeVideoFolder(resolved, root);
   if (!place) return resolved;
-  const ymd = downloadStampForFolder(resolved, index);
+  const ymd = downloadStampForFolder(resolved, index, root);
   if (!ymd) return resolved;
   if (place.dateFirst && place.currentDate === ymd) return resolved;
   const dest = path.join(root, ymd, place.author, name);
   if (path.resolve(dest) === resolved) return resolved;
   const oldParent = path.dirname(resolved);
-  moveEntryNoDelete(resolved, dest);
+  moveEntryNoDelete(resolved, dest, options);
   if (!fs.existsSync(resolved)) removeEmptyParents(oldParent, root);
   return fs.existsSync(dest) ? dest : resolved;
 }
 
-function relocateVideoIntoDateLayer(videoPath, root = downloadsRoot()) {
+function relocateVideoIntoDateLayer(videoPath, root = downloadsRoot(), options = {}) {
   const raw = String(videoPath || "").trim();
   if (!raw) return "";
   const resolved = path.resolve(raw);
@@ -484,7 +513,7 @@ function relocateVideoIntoDateLayer(videoPath, root = downloadsRoot()) {
   const videoFolder = path.dirname(resolved);
   if (path.resolve(videoFolder) === base || path.resolve(path.dirname(videoFolder)) === base) return resolved;
   const index = readManifestStamps(base);
-  const nextFolder = relocateDirectory(videoFolder, base, index);
+  const nextFolder = relocateDirectory(videoFolder, base, index, options);
   const preferred = path.join(nextFolder, path.basename(resolved));
   if (fs.existsSync(preferred)) return preferred;
   return fs.existsSync(resolved) ? resolved : preferred;

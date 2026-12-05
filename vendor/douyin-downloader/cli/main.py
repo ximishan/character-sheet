@@ -135,6 +135,8 @@ async def download_url(
             resolved_url = await api_client.resolve_short_url(normalize_short_url(url))
             if resolved_url:
                 url = resolved_url
+                logger.info("Resolved short URL: %s", resolved_url)
+                display.print_info(f"Resolved short URL: {resolved_url}")
             else:
                 if progress_reporter:
                     progress_reporter.update_step("解析链接", "短链解析失败")
