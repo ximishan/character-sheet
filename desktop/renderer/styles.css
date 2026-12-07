@@ -125,3 +125,17 @@ textarea {
 
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 button.secondary { width: 100%; }
+.filters input, .filters select { min-width: 0; }
+.works-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.works {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.works table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.works th, .works td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.works th { position: sticky; top: 0; background: #f3eee6; }
+.works .title { min-width: 140px; word-break: break-all; }
+.works .empty { color: var(--muted); padding: 12px; }

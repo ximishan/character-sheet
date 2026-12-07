@@ -8,9 +8,10 @@ const doubao = require("./doubao");
 const python = require("./python");
 const downloader = require("./download");
 const dedup = require("./jimeng-dedup");
+const profile = require("./profile");
 const { createWatcher } = require("./watch");
 
-const SIDEBAR_WIDTH = 380;
+const SIDEBAR_WIDTH = 520;
 const GENERATE_TIMEOUT_MS = 180000;
 const THINKING_MAX_MS = 10 * 60 * 1000;
 
@@ -40,9 +41,14 @@ const uiState = {
   framesDir: "",
   uploadedFrames: [],
   sheetPath: "",
+  profileItems: [],
+  profileNickname: "",
+  batchRunning: false,
   status: "正在打开网页版豆包…",
   logs: [],
 };
+
+let batchCancel = false;
 
 function emit(type, payload = {}) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1002,6 +1008,108 @@ function openDouyinLogin() {
   return snapshot();
 }
 
+async function ensureDouyinLogin() {
+  if (!downloader.cookieStatus().ok) {
+    await saveDouyinCookies({ quiet: true });
+  }
+  if (!downloader.cookieStatus().ok) {
+    openDouyinLogin();
+    throw new Error("请先登录抖音。登录成功后会自动保存，然后再解析主页或下载。");
+  }
+}
+
+async function scanHomepage(url) {
+  if (busy) throw new Error("正在处理另一个任务，请稍候。");
+  await ensureDouyinLogin();
+  busy = true;
+  emit("status");
+  try {
+    setStatus("正在解析主页…");
+    log(`开始解析主页：${String(url || "").trim()}`);
+    const result = await profile.scanProfile(url, { onLog: (line) => log(line) });
+    uiState.profileItems = result.items || [];
+    uiState.profileNickname = result.nickname || "";
+    const videos = uiState.profileItems.filter((item) => item.type === "视频").length;
+    const galleries = uiState.profileItems.length - videos;
+    log(`主页解析完成：${result.nickname || "用户"}，视频 ${videos}，图文 ${galleries}`);
+    setStatus(`解析完成，共 ${uiState.profileItems.length} 条`);
+    return snapshot();
+  } finally {
+    busy = false;
+    emit("status");
+  }
+}
+
+async function batchDownloadAndSheets(rawItems) {
+  if (busy) throw new Error("正在处理另一个任务，请稍候。");
+  const items = (Array.isArray(rawItems) ? rawItems : []).filter((item) => item && item.aweme_id);
+  if (!items.length) throw new Error("请至少勾选一个作品。");
+  await ensureDouyinLogin();
+  batchCancel = false;
+  busy = true;
+  uiState.batchRunning = true;
+  emit("status");
+  let downloaded = 0;
+  let sheets = 0;
+  let failed = 0;
+  try {
+    for (let index = 0; index < items.length; index += 1) {
+      if (batchCancel) {
+        log("已停止批量任务。");
+        break;
+      }
+      const item = items[index];
+      const page = profile.workPageUrl(item);
+      const label = `${index + 1}/${items.length} ${item.type || ""} ${item.title || item.aweme_id}`;
+      if (!page) {
+        failed += 1;
+        log(`跳过无效作品：${label}`);
+        continue;
+      }
+      setStatus(`批量下载 ${label}`);
+      log(`开始 ${label}`);
+      try {
+        const result = await downloader.downloadUrl(page, { onLog: (line) => log(line) });
+        downloaded += 1;
+        if (batchCancel) {
+          log("已停止批量任务。");
+          break;
+        }
+        if (item.type === "图文" || result.gallery || !result.videoPath) {
+          log(`图文已下载，不生成设定图：${item.aweme_id}`);
+          continue;
+        }
+        setStatus(`批量出设定图 ${label}`);
+        await processVideo(result.videoPath, { alreadyBusy: true });
+        sheets += 1;
+      } catch (err) {
+        if (batchCancel) {
+          log(`已停止批量任务：${err.message}`);
+          break;
+        }
+        failed += 1;
+        log(`第 ${index + 1} 条失败（${item.aweme_id}）：${err.message}`);
+      }
+    }
+    setStatus(`批量结束：下载 ${downloaded}，设定图 ${sheets}，失败 ${failed}${batchCancel ? "，已停止" : ""}`);
+  } finally {
+    busy = false;
+    uiState.batchRunning = false;
+    batchCancel = false;
+    emit("status");
+  }
+  return snapshot();
+}
+
+function stopBatch() {
+  if (!uiState.batchRunning) return snapshot();
+  batchCancel = true;
+  downloader.abortDownload();
+  setStatus("正在停止批量任务，当前这条结束后不再继续");
+  log("收到停止请求。");
+  return snapshot();
+}
+
 async function downloadAndProcess(url) {
   if (busy) throw new Error("正在处理另一个任务，请稍候。");
   const trimmed = String(url || "").trim();
@@ -1229,6 +1337,9 @@ function registerIpc() {
     return snapshot();
   });
   ipcMain.handle("download-url", async (_event, url) => downloadAndProcess(url));
+  ipcMain.handle("scan-homepage", async (_event, url) => scanHomepage(url));
+  ipcMain.handle("batch-download", async (_event, items) => batchDownloadAndSheets(items));
+  ipcMain.handle("stop-batch", async () => stopBatch());
   ipcMain.handle("login-douyin", async () => openDouyinLogin());
   ipcMain.handle("save-douyin-login", async () => saveDouyinCookies());
   ipcMain.handle("open-output-folder", async () => {
