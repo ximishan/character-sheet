@@ -10,7 +10,7 @@
   <aside class="sidebar">
     <header>
       <h1>角色设定图</h1>
-      <p class="lead">粘贴单条作品链接、把多条链接放进队列，或解析用户主页后勾选多条，下载并生成白底正面+侧面设定图。</p>
+      <p class="lead">粘贴单条作品链接，或把多条链接放进队列，下载并生成白底正面+侧面设定图。</p>
       <div class="badges">
         <div class="login wait" id="douyinBadge">尚未登录抖音</div>
         <div class="login wait" id="loginBadge">正在检查豆包…</div>
@@ -44,7 +44,7 @@
       <div class="muted">队列按顺序逐条下载并出设定图。图文只下载图片。失败的条目不会挡住后面的链接。停止会做完当前这一条，不再开始下一条。运行中仍可继续加入。</div>
     </section>
 
-    <section>
+    <section class="is-hidden" hidden>
       <div class="label">用户主页批量</div>
       <textarea id="profileInput" rows="2" placeholder="粘贴抖音用户主页链接，或主页分享短链接"></textarea>
       <div class="row">

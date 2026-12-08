@@ -41,6 +41,7 @@ h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: 0.02em; }
 .login.ok { background: #e4f4ea; color: var(--ok); }
 .login.wait { background: #f8ead3; color: var(--warn); }
 section { display: flex; flex-direction: column; gap: 6px; }
+section.is-hidden { display: none !important; }
 .label { font-weight: 600; }
 .muted, .path {
   color: var(--muted);
