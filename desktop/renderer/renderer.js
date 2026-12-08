@@ -33,6 +33,13 @@ const likesFilter = $("likesFilter");
 const selectAll = $("selectAll");
 const worksSummary = $("worksSummary");
 const worksEl = $("works");
+const queueInput = $("queueInput");
+const queueAddBtn = $("queueAddBtn");
+const queueAddCurrentBtn = $("queueAddCurrentBtn");
+const queueStartBtn = $("queueStartBtn");
+const queueStopBtn = $("queueStopBtn");
+const queueClearBtn = $("queueClearBtn");
+const queueEl = $("queue");
 const statusEl = $("status");
 const logEl = $("log");
 
@@ -165,7 +172,56 @@ function render(state) {
   scanBtn.disabled = disabled;
   batchBtn.disabled = disabled;
   stopBatchBtn.disabled = !state.batchRunning;
+  queueStartBtn.disabled = disabled;
+  queueStopBtn.disabled = !state.queueRunning;
+  queueAddBtn.disabled = false;
+  queueAddCurrentBtn.disabled = false;
+  queueClearBtn.disabled = false;
   renderWorks(state.profileItems || []);
+  renderQueue(state.linkQueue || []);
+}
+
+const queueStatusText = { waiting: "等待", running: "进行中", done: "完成", failed: "失败" };
+
+function renderQueue(items) {
+  queueEl.innerHTML = "";
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "队列是空的";
+    queueEl.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "item";
+    const status = document.createElement("div");
+    status.className = `status ${item.status || "waiting"}`;
+    status.textContent = queueStatusText[item.status] || item.status;
+    const body = document.createElement("div");
+    const url = document.createElement("div");
+    url.className = "url";
+    url.textContent = item.url;
+    body.appendChild(url);
+    if (item.error) {
+      const error = document.createElement("div");
+      error.className = "error";
+      error.textContent = item.error;
+      body.appendChild(error);
+    }
+    const action = document.createElement("div");
+    if (item.status === "waiting") {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "移除";
+      remove.addEventListener("click", () => run(() => window.api.queueRemove(item.id)));
+      action.appendChild(remove);
+    }
+    row.appendChild(status);
+    row.appendChild(body);
+    row.appendChild(action);
+    queueEl.appendChild(row);
+  }
 }
 
 function renderFrames(frames) {
@@ -205,6 +261,18 @@ downloadBtn.addEventListener("click", () => {
 scanBtn.addEventListener("click", () => {
   run(() => window.api.scanHomepage(profileInput.value.trim()));
 });
+
+queueAddBtn.addEventListener("click", () => {
+  run(async () => {
+    const state = await window.api.queueAdd(queueInput.value);
+    queueInput.value = "";
+    return state;
+  });
+});
+queueAddCurrentBtn.addEventListener("click", () => run(() => window.api.queueAdd(urlInput.value)));
+queueStartBtn.addEventListener("click", () => run(() => window.api.queueStart()));
+queueStopBtn.addEventListener("click", () => run(() => window.api.queueStop()));
+queueClearBtn.addEventListener("click", () => run(() => window.api.queueClearFinished()));
 
 batchBtn.addEventListener("click", () => {
   const chosen = visibleWorks(currentItems).filter((item) => selectedIds.has(item.aweme_id));

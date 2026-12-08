@@ -10,7 +10,7 @@
   <aside class="sidebar">
     <header>
       <h1>角色设定图</h1>
-      <p class="lead">粘贴单条作品链接，或解析用户主页后勾选多条，下载并生成白底正面+侧面设定图。</p>
+      <p class="lead">粘贴单条作品链接、把多条链接放进队列，或解析用户主页后勾选多条，下载并生成白底正面+侧面设定图。</p>
       <div class="badges">
         <div class="login wait" id="douyinBadge">尚未登录抖音</div>
         <div class="login wait" id="loginBadge">正在检查豆包…</div>
@@ -26,6 +26,22 @@
       </div>
       <button type="button" id="saveDouyinBtn" class="secondary">保存抖音登录</button>
       <div class="muted">首次使用或登录失效时，点「登录抖音」，在弹出的官方页面登录即可。登录成功后会自动保存，不必再找「保存抖音登录」。登录态保存在本机，下次不用再登。</div>
+    </section>
+
+    <section>
+      <div class="label">链接队列</div>
+      <textarea id="queueInput" rows="4" placeholder="一行一条抖音作品链接或短链接，可一次粘贴多条"></textarea>
+      <div class="row">
+        <button type="button" id="queueAddBtn">加入队列</button>
+        <button type="button" id="queueAddCurrentBtn">加入当前链接</button>
+      </div>
+      <div class="row">
+        <button type="button" id="queueStartBtn" class="primary">开始队列</button>
+        <button type="button" id="queueStopBtn">停止队列</button>
+      </div>
+      <button type="button" id="queueClearBtn" class="secondary">清空已完成</button>
+      <div class="queue" id="queue"></div>
+      <div class="muted">队列按顺序逐条下载并出设定图。图文只下载图片。失败的条目不会挡住后面的链接。停止会做完当前这一条，不再开始下一条。运行中仍可继续加入。</div>
     </section>
 
     <section>

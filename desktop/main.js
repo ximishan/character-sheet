@@ -9,6 +9,7 @@ const python = require("./python");
 const downloader = require("./download");
 const dedup = require("./jimeng-dedup");
 const profile = require("./profile");
+const { parseLinkLines, createLinkQueue, runSerial } = require("./link-queue");
 const { createWatcher } = require("./watch");
 
 const SIDEBAR_WIDTH = 520;
@@ -44,11 +45,16 @@ const uiState = {
   profileItems: [],
   profileNickname: "",
   batchRunning: false,
+  queueRunning: false,
+  linkQueue: [],
   status: "正在打开网页版豆包…",
   logs: [],
 };
 
 let batchCancel = false;
+let queueStop = false;
+const linkQueue = createLinkQueue();
+uiState.linkQueue = linkQueue.items;
 
 function emit(type, payload = {}) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1101,6 +1107,77 @@ async function batchDownloadAndSheets(rawItems) {
   return snapshot();
 }
 
+function addQueueLinks(text) {
+  const urls = parseLinkLines(text, downloader.extractDouyinUrl);
+  if (!urls.length) throw new Error("没有找到有效的抖音链接。一行一条，可以是作品链接或短链接。");
+  const added = linkQueue.add(urls);
+  log(`已加入队列 ${added.length} 条`);
+  return snapshot();
+}
+
+function removeQueueItem(id) {
+  if (!linkQueue.removeWaiting(id)) throw new Error("只能移除还在等待的任务。");
+  return snapshot();
+}
+
+function clearFinishedQueue() {
+  linkQueue.clearFinished();
+  return snapshot();
+}
+
+async function startQueue() {
+  if (uiState.queueRunning) return snapshot();
+  if (busy) throw new Error("正在处理另一个任务，请稍候。");
+  if (!linkQueue.nextWaiting()) throw new Error("队列里没有等待中的链接。");
+  await ensureDouyinLogin();
+  queueStop = false;
+  busy = true;
+  uiState.queueRunning = true;
+  emit("status");
+  let done = 0;
+  let failed = 0;
+  try {
+    await runSerial(linkQueue, {
+      isStopped: () => queueStop,
+      processItem: async (item) => {
+        const waiting = linkQueue.items.filter((entry) => entry.status === "waiting").length;
+        setStatus(`队列处理中：${item.url}（后面还有 ${waiting} 条）`);
+        log(`队列开始：${item.url}`);
+        emit("status");
+        try {
+          const result = await downloader.downloadUrl(item.url, { onLog: (line) => log(line) });
+          if (result.gallery || !result.videoPath) {
+            log(`图文已下载，不生成设定图：${item.url}`);
+            done += 1;
+            return;
+          }
+          setStatus(`队列出设定图：${result.videoPath}`);
+          await processVideo(result.videoPath, { alreadyBusy: true });
+          done += 1;
+        } catch (err) {
+          failed += 1;
+          throw err;
+        }
+      },
+    });
+    setStatus(queueStop ? `队列已停止。本轮完成 ${done}，失败 ${failed}` : `队列已完成。完成 ${done}，失败 ${failed}`);
+  } finally {
+    busy = false;
+    uiState.queueRunning = false;
+    queueStop = false;
+    emit("status");
+  }
+  return snapshot();
+}
+
+function stopQueue() {
+  if (!uiState.queueRunning) return snapshot();
+  queueStop = true;
+  setStatus("正在停止队列，当前这条会做完，后面的不再开始");
+  log("收到停止队列请求。");
+  return snapshot();
+}
+
 function stopBatch() {
   if (!uiState.batchRunning) return snapshot();
   batchCancel = true;
@@ -1340,6 +1417,11 @@ function registerIpc() {
   ipcMain.handle("scan-homepage", async (_event, url) => scanHomepage(url));
   ipcMain.handle("batch-download", async (_event, items) => batchDownloadAndSheets(items));
   ipcMain.handle("stop-batch", async () => stopBatch());
+  ipcMain.handle("queue-add", async (_event, text) => addQueueLinks(text));
+  ipcMain.handle("queue-remove", async (_event, id) => removeQueueItem(id));
+  ipcMain.handle("queue-clear-finished", async () => clearFinishedQueue());
+  ipcMain.handle("queue-start", async () => startQueue());
+  ipcMain.handle("queue-stop", async () => stopQueue());
   ipcMain.handle("login-douyin", async () => openDouyinLogin());
   ipcMain.handle("save-douyin-login", async () => saveDouyinCookies());
   ipcMain.handle("open-output-folder", async () => {
