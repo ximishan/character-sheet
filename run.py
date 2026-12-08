@@ -24,7 +24,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("video", nargs="?", help="要处理的视频路径。与 --watch 二选一。")
     parser.add_argument("--watch", action="store_true", help="监听 Douzy 下载目录，下载完成后自动处理。")
     parser.add_argument("--dir", dest="watch_dir", help="覆盖监听目录。")
-    parser.add_argument("--output-dir", help="设定图输出目录。默认写在视频同目录。")
+    parser.add_argument(
+        "--output-dir",
+        help="覆盖输出目录。默认写在每条视频自己的文件夹里；不要指到一个共用总目录。",
+    )
     parser.add_argument("--extract-only", action="store_true", help="只抽帧，不调用生图接口。")
     parser.add_argument("--keep-all-frames", action="store_true", help="保留全部候选帧，不只保存入选帧。")
     parser.add_argument("--config", help="指定 config.json 路径。")

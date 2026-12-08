@@ -10,7 +10,7 @@
   <aside class="sidebar">
     <header>
       <h1>角色设定图</h1>
-      <p class="lead">一个窗口完成两步：粘贴抖音链接下载，下完后在右侧已登录的网页版豆包里生成白底正面+侧面设定图。</p>
+      <p class="lead">粘贴单条作品链接，或把多条链接放进队列，下载并生成白底正面+侧面设定图。</p>
       <div class="badges">
         <div class="login wait" id="douyinBadge">尚未登录抖音</div>
         <div class="login wait" id="loginBadge">正在检查豆包…</div>
@@ -26,6 +26,47 @@
       </div>
       <button type="button" id="saveDouyinBtn" class="secondary">保存抖音登录</button>
       <div class="muted">首次使用或登录失效时，点「登录抖音」，在弹出的官方页面登录即可。登录成功后会自动保存，不必再找「保存抖音登录」。登录态保存在本机，下次不用再登。</div>
+    </section>
+
+    <section>
+      <div class="label">链接队列</div>
+      <textarea id="queueInput" rows="4" placeholder="一行一条抖音作品链接或短链接，可一次粘贴多条"></textarea>
+      <div class="row">
+        <button type="button" id="queueAddBtn">加入队列</button>
+        <button type="button" id="queueAddCurrentBtn">加入当前链接</button>
+      </div>
+      <div class="row">
+        <button type="button" id="queueStartBtn" class="primary">开始队列</button>
+        <button type="button" id="queueStopBtn">停止队列</button>
+      </div>
+      <button type="button" id="queueClearBtn" class="secondary">清空已完成</button>
+      <div class="queue" id="queue"></div>
+      <div class="muted">队列按顺序逐条下载并出设定图。图文只下载图片。失败的条目不会挡住后面的链接。停止会做完当前这一条，不再开始下一条。运行中仍可继续加入。</div>
+    </section>
+
+    <section class="is-hidden" hidden>
+      <div class="label">用户主页批量</div>
+      <textarea id="profileInput" rows="2" placeholder="粘贴抖音用户主页链接，或主页分享短链接"></textarea>
+      <div class="row">
+        <button type="button" id="scanBtn">解析主页</button>
+        <button type="button" id="batchBtn" class="primary">下载勾选项并出设定图</button>
+      </div>
+      <button type="button" id="stopBatchBtn" class="secondary">停止批量</button>
+      <div class="row filters">
+        <select id="typeFilter">
+          <option value="全部">全部类型</option>
+          <option value="视频">视频</option>
+          <option value="图文">图文</option>
+        </select>
+        <input id="keywordFilter" type="text" placeholder="标题关键词" />
+        <input id="likesFilter" type="number" min="0" placeholder="最低点赞" />
+      </div>
+      <div class="works-bar">
+        <label class="toggle compact"><input type="checkbox" id="selectAll" checked /><span>全选当前筛选</span></label>
+        <span class="muted" id="worksSummary">尚未解析主页</span>
+      </div>
+      <div class="works" id="works"></div>
+      <div class="muted">图文会下载图片，但不会拿去生成设定图。视频下载成功后才会出设定图。点「停止批量」会在当前这一条结束后停下。</div>
     </section>
 
     <section class="row">
